@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PakPoint Live Weather</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: transparent; padding: 6px; }
+  .card {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(145deg, #0b3b24, #071710);
+    color: #ecfdf5;
+    border: 1px solid #1f6f46;
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+  }
+  .rain-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.35), rgba(2, 6, 23, 0.55));
+    z-index: 1;
+  }
+  .card.is-raining .rain-layer { opacity: 1; }
+  .drop {
+    position: absolute;
+    top: -20px;
+    width: 2px;
+    height: 16px;
+    background: linear-gradient(to bottom, transparent, rgba(186, 230, 253, 0.85));
+    border-radius: 999px;
+    animation: fall linear infinite;
+  }
+  @keyframes fall {
+    to { transform: translateY(340px); }
+  }
+  .content { position: relative; z-index: 2; }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: #86efac;
+    background: rgba(22, 163, 74, 0.2);
+    border: 1px solid rgba(134, 239, 172, 0.35);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  select {
+    background: #062114;
+    color: #ecfdf5;
+    border: 1px solid #2e8b57;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    outline: none;
+  }
+  .main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .temp { font-size: 42px; font-weight: 800; line-height: 1; }
+  .condition { font-size: 15px; font-weight: 700; color: #bbf7d0; margin-top: 6px; }
+  .meta { font-size: 12px; color: #a7f3d0; opacity: 0.9; margin-top: 4px; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .stat {
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(134, 239, 172, 0.18);
+    border-radius: 10px;
+    padding: 8px;
+    text-align: center;
+  }
+  .stat small { display: block; font-size: 10px; color: #86efac; text-transform: uppercase; }
+  .stat strong { font-size: 13px; }
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  .updated { font-size: 11px; color: #a7f3d0; opacity: 0.85; }
+  .btn {
+    background: #16a34a;
+    color: #fff;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 8px 12px;
+    border-radius: 9px;
+    border: none;
+    cursor: pointer;
+  }
+  .btn.secondary {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.22);
+  }
+</style>
+</head>
+<body>
+<div class="card" id="weatherCard">
+  <div class="rain-layer" id="rainLayer"></div>
+  <div class="content">
+    <div class="top">
+      <span class="badge" id="rainBadge">PakPoint Weather</span>
+      <select id="citySelect" onchange="loadWeather()">
+        <option value="33.6844,73.0479,Rawalpindi">Rawalpindi</option>
+        <option value="31.5204,74.3587,Lahore">Lahore</option>
+        <option value="24.8607,67.0011,Karachi">Karachi</option>
+        <option value="30.1575,71.5249,Multan">Multan</option>
+        <option value="34.0151,71.5249,Peshawar">Peshawar</option>
+      </select>
+    </div>
+
+    <div class="main">
+      <div>
+        <div class="temp" id="temp">--°C</div>
+        <div class="condition" id="condition">Loading...</div>
+        <div class="meta" id="cityLabel">Checking live sky...</div>
+      </div>
+      <div style="text-align:right;">
+        <button class="btn secondary" onclick="loadWeather(true)">Test Rain</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><small>Humidity</small><strong id="humidity">--%</strong></div>
+      <div class="stat"><small>Wind</small><strong id="wind">-- km/h</strong></div>
+      <div class="stat"><small>Rain Prob.</small><strong id="precip">--%</strong></div>
+    </div>
+
+    <div class="footer">
+      <span class="updated" id="updated">Updating...</span>
+      <a class="btn" id="googleWeatherLink" href="https://www.google.com/search?q=weather+Rawalpindi" target="_blank" rel="noopener">Google Weather</a>
+    </div>
+  </div>
+</div>
+
+<script>
+const RAIN_CODES = new Set([51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99]);
+
+function codeText(code) {
+  if (RAIN_CODES.has(code)) return "Rain / Showers";
+  if (code === 0) return "Clear Sky";
+  if ([1,2,3].includes(code)) return "Partly Cloudy";
+  if ([45,48].includes(code)) return "Fog / Mist";
+  return "Weather Update";
+}
+
+function buildRain(active) {
+  const card = document.getElementById("weatherCard");
+  const layer = document.getElementById("rainLayer");
+  const badge = document.getElementById("rainBadge");
+  layer.innerHTML = "";
+
+  if (!active) {
+    card.classList.remove("is-raining");
+    badge.textContent = "PakPoint Weather";
+    return;
+  }
+
+  card.classList.add("is-raining");
+  badge.textContent = "Live Rain Alert";
+  for (let i = 0; i < 36; i++) {
+    const d = document.createElement("div");
+    d.className = "drop";
+    d.style.left = (Math.random() * 100) + "%";
+    d.style.animationDuration = (0.55 + Math.random() * 0.55) + "s";
+    d.style.animationDelay = (-Math.random() * 1.2) + "s";
+    layer.appendChild(d);
+  }
+}
+
+let forceRainPreview = false;
+
+async function loadWeather(togglePreview = false) {
+  if (togglePreview) forceRainPreview = !forceRainPreview;
+
+  const [lat, lon, name] = document.getElementById("citySelect").value.split(",");
+  document.getElementById("cityLabel").textContent = name + ", Pakistan";
+  document.getElementById("googleWeatherLink").href =
+    "https://www.google.com/search?q=" + encodeURIComponent("weather " + name);
+
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&hourly=precipitation_probability&forecast_days=1`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const cur = data.current || {};
+    const code = cur.weather_code ?? 0;
+
+    document.getElementById("temp").textContent = Math.round(cur.temperature_2m) + "°C";
+    document.getElementById("condition").textContent = forceRainPreview ? "Rain Preview (Live Mode)" : codeText(code);
+    document.getElementById("humidity").textContent = (cur.relative_humidity_2m ?? "--") + "%";
+    document.getElementById("wind").textContent = Math.round(cur.wind_speed_10m ?? 0) + " km/h";
+
+    const probs = data.hourly?.precipitation_probability || [];
+    document.getElementById("precip").textContent = (probs[0] ?? 0) + "%";
+
+    const isRaining = forceRainPreview || RAIN_CODES.has(code);
+    buildRain(isRaining);
+    document.getElementById("updated").textContent = "Updated: " + new Date().toLocaleTimeString();
+  } catch (e) {
+    document.getElementById("condition").textContent = "Unable to load weather";
+  }
+}
+
+loadWeather();
+setInterval(() => loadWeather(false), 60000);
+</script>
+</body>
+</html>
